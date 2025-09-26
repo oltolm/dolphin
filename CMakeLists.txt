@@ -476,7 +476,9 @@ endif()
 # but only on API 25 and up. Since we're currently supporting older API levels and 32-bit Android
 # isn't a build configuration we officially support, let's leave this as it is for now.
 # More details: https://android.googlesource.com/platform/bionic/+/master/docs/32-bit-abi.md
-if(NOT ANDROID AND NOT CMAKE_SYSTEM_NAME MATCHES "Windows")
+#
+# mingw-w64 defaults to a 32-bit off_t (affecting fseeko/ftello/stat) unless this is set too.
+if(NOT ANDROID AND (MINGW OR NOT CMAKE_SYSTEM_NAME MATCHES "Windows"))
   add_definitions(-D_FILE_OFFSET_BITS=64)
   add_definitions(-D_LARGEFILE_SOURCE)
 endif()

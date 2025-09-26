@@ -46,9 +46,22 @@ int CurrentThreadId()
 
 #ifdef _WIN32
 
+[[maybe_unused]] static HANDLE ToWin32Handle(HANDLE thread)
+{
+  return thread;
+}
+
+#ifdef __WINPTHREADS_VERSION
+// libstdc++ with the posix thread model uses winpthreads, whose pthread_t is not a Win32 HANDLE.
+[[maybe_unused]] static HANDLE ToWin32Handle(pthread_t thread)
+{
+  return pthread_gethandle(thread);
+}
+#endif
+
 void SetThreadAffinity(std::thread::native_handle_type thread, u32 mask)
 {
-  SetThreadAffinityMask(thread, mask);
+  SetThreadAffinityMask(ToWin32Handle(thread), mask);
 }
 
 void SetCurrentThreadAffinity(u32 mask)
@@ -62,6 +75,7 @@ void SleepCurrentThread(int ms)
   Sleep(ms);
 }
 
+#ifdef _MSC_VER
 // Sets the debugger-visible name of the current thread.
 // Uses trick documented in:
 // https://docs.microsoft.com/en-us/visualstudio/debugger/how-to-set-a-thread-name-in-native-code
@@ -92,6 +106,7 @@ static void SetCurrentThreadNameViaException(const char* name)
   {
   }
 }
+#endif
 
 static void SetCurrentThreadNameViaApi(const char* name)
 {
@@ -108,7 +123,9 @@ static void SetCurrentThreadNameViaApi(const char* name)
 
 void SetCurrentThreadName(const char* name)
 {
+#ifdef _MSC_VER
   SetCurrentThreadNameViaException(name);
+#endif
   SetCurrentThreadNameViaApi(name);
 }
 
