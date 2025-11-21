@@ -520,50 +520,8 @@ if (MSVC)
   target_compile_options(dolphin-emu PRIVATE "/GR")
 endif()
 
-if (NOT APPLE AND NOT ANDROID)
-  # Symlink Sys
-  add_custom_command(TARGET dolphin-emu POST_BUILD
-    COMMAND ${CMAKE_COMMAND}
-      -Dtarget="${PROJECT_SOURCE_DIR}/Data/Sys"
-      -Dlink="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Sys"
-      -P="${PROJECT_SOURCE_DIR}/CMake/DolphinSymlinkOrCopy.cmake"
-  )
-
-  # Symlink COPYING
-  add_custom_command(TARGET dolphin-emu POST_BUILD
-    COMMAND ${CMAKE_COMMAND}
-      -Dtarget="${PROJECT_SOURCE_DIR}/COPYING"
-      -Dlink="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/COPYING"
-      -P="${PROJECT_SOURCE_DIR}/CMake/DolphinSymlinkOrCopy.cmake"
-  )
-
-  # Symlink Licenses dir
-  add_custom_command(TARGET dolphin-emu POST_BUILD
-    COMMAND ${CMAKE_COMMAND}
-      -Dtarget="${PROJECT_SOURCE_DIR}/LICENSES"
-      -Dlink="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Licenses"
-      -P="${PROJECT_SOURCE_DIR}/CMake/DolphinSymlinkOrCopy.cmake"
-  )
-endif()
-if (WIN32)
-  # Symlink qt.conf
-  add_custom_command(TARGET dolphin-emu POST_BUILD
-    COMMAND ${CMAKE_COMMAND}
-      -Dtarget="${CMAKE_CURRENT_SOURCE_DIR}/qt.conf.win"
-      -Dlink="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/qt.conf"
-      -P="${PROJECT_SOURCE_DIR}/CMake/DolphinSymlinkOrCopy.cmake"
-  )
-
-  if (ENABLE_AUTOUPDATE)
-    # Symlink build_info.txt
-    add_custom_command(TARGET dolphin-emu POST_BUILD
-      COMMAND ${CMAKE_COMMAND}
-        -Dtarget="${CMAKE_BINARY_DIR}/build_info.txt"
-        -Dlink="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/build_info.txt"
-        -P="${PROJECT_SOURCE_DIR}/CMake/DolphinSymlinkOrCopy.cmake"
-    )
-  endif()
-
+if(WIN32)
+  get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 
   target_sources(dolphin-emu PRIVATE DolphinQt.manifest DolphinQt.rc)
 
@@ -572,10 +530,38 @@ if (WIN32)
     OUTPUT_NAME      Dolphin
     WIN32_EXECUTABLE TRUE
   )
-  if (ENABLE_AUTOUPDATE)
+
+  # Copy Sys dir
+  add_custom_command(TARGET dolphin-emu POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:dolphin-emu>/Sys"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Data/Sys" "$<TARGET_FILE_DIR:dolphin-emu>/Sys"
+  )
+
+  # Symlink COPYING
+  add_custom_command(TARGET dolphin-emu POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/COPYING" "$<TARGET_FILE_DIR:dolphin-emu>/COPYING"
+  )
+
+  # Symlink Licenses dir
+  add_custom_command(TARGET dolphin-emu POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/LICENSES" "$<TARGET_FILE_DIR:dolphin-emu>/Licenses"
+  )
+endif()
+if (WIN32)
+  # Symlink qt.conf
+  add_custom_command(TARGET dolphin-emu POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/qt.conf.win" "$<TARGET_FILE_DIR:dolphin-emu>/qt.conf"
+  )
+
+  # Copy Languages directory
+  add_custom_command(TARGET dolphin-emu POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_BINARY_DIR}/Languages" "$<TARGET_FILE_DIR:dolphin-emu>/Languages"
+  )
+
+  if (MSVC)
     # Copy build_info.txt
     add_custom_command(TARGET dolphin-emu POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/build_info.txt" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/build_info.txt"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/build_info.txt" "$<TARGET_FILE_DIR:dolphin-emu>/build_info.txt"
     )
   endif()
 
@@ -612,15 +598,19 @@ if(GETTEXT_MSGFMT_EXECUTABLE)
   foreach(po ${LINGUAS})
     get_filename_component(lang ${po} NAME_WE)
 
-    if(APPLE)
+    if(WIN32)
+      set(mo_dir ${CMAKE_CURRENT_BINARY_DIR}/Languages)
+      set(mo ${mo_dir}/${lang}.mo)
+    elseif(APPLE)
       # set_source_files_properties for MACOSX_PACKAGE_LOCATION won't work with CMAKE_RUNTIME_OUTPUT_DIRECTORY
       # because it contains a generator expression, which won't be evaluated. We don't need to place translations
       # next to the binary on macOS anyway, so just use a staging directory in CMAKE_CURRENT_BINARY_DIR.
       set(mo_dir "${CMAKE_CURRENT_BINARY_DIR}/Languages/${lang}")
+      set(mo ${mo_dir}/dolphin-emu.mo)
     else()
       set(mo_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Languages/${lang}")
+      set(mo ${mo_dir}/dolphin-emu.mo)
     endif()
-    set(mo ${mo_dir}/dolphin-emu.mo)
 
     target_sources(dolphin-emu PRIVATE ${mo})
     source_group("Localization\\\\Generated" FILES ${mo})
