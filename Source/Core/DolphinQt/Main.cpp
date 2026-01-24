@@ -113,11 +113,9 @@ static bool QtMsgAlertHandler(const char* caption, const char* text, bool yes_no
   return false;
 }
 
-#ifdef _WIN32
-#define main app_main
-#endif
-
-int main(int argc, char* argv[])
+// Not named main: on Windows it is called from wWinMain, and calling ::main is ill-formed. Qt's
+// MinGW entry point also renames main to qMain with a macro.
+static int RunDolphin(int argc, char* argv[])
 {
 #ifdef _WIN32
   const HANDLE stdout_handle = ::GetStdHandle(STD_OUTPUT_HANDLE);
@@ -324,8 +322,11 @@ int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
   for (size_t i = 0; i < args.size(); ++i)
     argv[i] = args[i].data();
 
-  return main(argc, argv.data());
+  return RunDolphin(argc, argv.data());
 }
-
-#undef main
+#else
+int main(int argc, char* argv[])
+{
+  return RunDolphin(argc, argv);
+}
 #endif

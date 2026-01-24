@@ -20,6 +20,7 @@ typedef SSIZE_T ssize_t;
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+using SOCKET = int;
 #endif
 
 #include "Common/Assert.h"
@@ -260,7 +261,7 @@ static bool IsDataAvailable()
   fd_set _fds, *fds = &_fds;
 
   FD_ZERO(fds);
-  FD_SET(s_sock, fds);
+  FD_SET(static_cast<SOCKET>(s_sock), fds);
 
   t.tv_sec = 0;
   t.tv_usec = 20;

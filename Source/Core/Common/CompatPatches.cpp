@@ -140,23 +140,30 @@ static void CompatPatchesInstall(LdrWatcher* watcher)
                     }});
 }
 
-int __cdecl EnableCompatPatches()
+static int __cdecl EnableCompatPatches()
 {
   static LdrWatcher watcher;
   CompatPatchesInstall(&watcher);
   return 0;
 }
 
-// Create a segment which is recognized by the linker to be part of the CRT
-// initialization. XI* = C startup, XC* = C++ startup. "A" placement is reserved
+// Place a pointer to EnableCompatPatches in a segment which is recognized by the linker to be part
+// of the CRT initialization. XI* = C startup, XC* = C++ startup. "A" placement is reserved
 // for system use. C startup is before C++.
+// The symbol has C linkage so that referencing it doesn't require ugly decorated names.
+// The linker must be told to keep it (see Common/CMakeLists.txt).
+extern "C" {
+extern decltype(&EnableCompatPatches) enableCompatPatches;
+
+#ifdef _MSC_VER
 // Use last C++ slot in hopes that makes using C++ from this code safe.
 #pragma section(".CRT$XCZ", read)
-
-// Place a symbol in the special segment, make it have C linkage so that
-// referencing it doesn't require ugly decorated names.
-// Use /include:enableCompatPatches linker flag to enable this.
-extern "C" {
 __declspec(allocate(".CRT$XCZ")) decltype(&EnableCompatPatches) enableCompatPatches =
     EnableCompatPatches;
+#else
+// mingw-w64 runs the same .CRT$XC* table, but puts its end marker in .CRT$XCZ, so an entry there
+// may be sorted after it and never run. .CRT$XCY is the last slot guaranteed to come before it.
+__attribute__((section(".CRT$XCY"), used)) decltype(&EnableCompatPatches) enableCompatPatches =
+    EnableCompatPatches;
+#endif
 }

@@ -324,6 +324,10 @@ if(WIN32)
     WindowsDevice.h
     WindowsRegistry.cpp
   )
+  if(MINGW)
+    # Keep CompatPatches.cpp's CRT initializer (MSVC does this with -INCLUDE below).
+    target_link_libraries(common PRIVATE "-Wl,--undefined=enableCompatPatches" ntdll)
+  endif()
 elseif(APPLE)
   target_sources(common PRIVATE
     GL/GLInterface/AGL.h
