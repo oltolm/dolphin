@@ -144,6 +144,8 @@ add_library(videocommon
   PostProcessing.h
   Present.cpp
   Present.h
+  lola_retro_reshade.h
+  lola_retro_reshade_client.h
   RenderState.cpp
   RenderState.h
   Resources/CustomResourceManager.cpp

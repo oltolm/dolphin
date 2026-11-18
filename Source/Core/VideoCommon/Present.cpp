@@ -24,10 +24,102 @@
 #include "VideoCommon/VideoEvents.h"
 #include "VideoCommon/Widescreen.h"
 
+#ifdef _WIN32
+#include <cstdint>
+#include <cmath>
+#include <wrl/client.h>
+
+#include "VideoBackends/D3D/DXTexture.h"
+#include "VideoCommon/VideoBackendBase.h"
+#include "VideoCommon/lola_retro_reshade_client.h"
+#endif
+
 std::unique_ptr<VideoCommon::Presenter> g_presenter;
 
 namespace VideoCommon
 {
+#ifdef _WIN32
+// Optional source for the Lola Retro ReShade add-on. Does nothing when the add-on is not loaded.
+static LolaRetroReShadeClient s_lola_retro_client;
+static u64 s_lola_retro_frame_index = 0;
+static Microsoft::WRL::ComPtr<ID3D11Texture2D> s_lola_retro_texture;
+static Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> s_lola_retro_view;
+
+static void ClearLolaRetroFrame()
+{
+  LolaRetroReShadeClientClear(&s_lola_retro_client);
+  s_lola_retro_view.Reset();
+  s_lola_retro_texture.Reset();
+}
+
+static void PublishLolaRetroFrame(const AbstractTexture* texture,
+                                  const MathUtil::Rectangle<int>& rect, u32 signal_width,
+                                  u32 signal_height, float display_aspect)
+{
+  if (!LolaRetroReShadeClientConnect(&s_lola_retro_client))
+    return;
+
+  // D3D12 shares APIType::D3D, so the backend has to be told apart by name.
+  if (texture == nullptr || signal_width == 0 || signal_height == 0 || rect.left < 0 ||
+      rect.top < 0 || rect.GetWidth() <= 0 || rect.GetHeight() <= 0 ||
+      g_video_backend->GetConfigName() != "D3D")
+  {
+    ClearLolaRetroFrame();
+    return;
+  }
+
+  // Dolphin's own view is a Texture2DArray, which a ReShade FX sampler cannot bind.
+  const auto* d3d_texture = static_cast<const DX11::DXTexture*>(texture);
+  ID3D11Texture2D* const resource = d3d_texture->GetD3DTexture();
+  if (s_lola_retro_texture.Get() != resource)
+  {
+    D3D11_SHADER_RESOURCE_VIEW_DESC desc;
+    d3d_texture->GetD3DSRV()->GetDesc(&desc);
+    desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    desc.Texture2D.MostDetailedMip = 0;
+    desc.Texture2D.MipLevels = 1;
+
+    Microsoft::WRL::ComPtr<ID3D11Device> device;
+    resource->GetDevice(&device);
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+    if (FAILED(device->CreateShaderResourceView(resource, &desc, &view)))
+    {
+      ClearLolaRetroFrame();
+      return;
+    }
+    s_lola_retro_texture = resource;
+    s_lola_retro_view = std::move(view);
+  }
+
+  const auto& video_interface = Core::System::GetInstance().GetVideoInterface();
+
+  LolaRetroReShadeFrameV1 frame = {};
+  frame.struct_size = sizeof(frame);
+  frame.abi_version = LOLA_RETRO_RESHADE_ABI_VERSION;
+  frame.frame_index = s_lola_retro_frame_index++;
+  frame.graphics_api = LOLA_RETRO_RESHADE_API_D3D11;
+  frame.flags = LOLA_RETRO_RESHADE_FRAME_TOP_LEFT;
+  // The XFB is a complete frame and Present() is not told which field it was output for, so
+  // BOTTOM_FIELD stays unset.
+  if (video_interface.IsInterlaced())
+    frame.flags |= LOLA_RETRO_RESHADE_FRAME_INTERLACED;
+  frame.resource_view = reinterpret_cast<uintptr_t>(s_lola_retro_view.Get());
+  frame.texture_width = texture->GetWidth();
+  frame.texture_height = texture->GetHeight();
+  frame.source_x = static_cast<u32>(rect.left);
+  frame.source_y = static_cast<u32>(rect.top);
+  frame.source_width = static_cast<u32>(rect.GetWidth());
+  frame.source_height = static_cast<u32>(rect.GetHeight());
+  frame.signal_width = signal_width;
+  frame.signal_height = signal_height;
+  frame.frame_rate_numerator = video_interface.GetTargetRefreshRateNumerator();
+  frame.frame_rate_denominator = video_interface.GetTargetRefreshRateDenominator();
+  frame.pixel_aspect_ratio =
+      display_aspect * static_cast<float>(signal_height) / static_cast<float>(signal_width);
+  LolaRetroReShadeClientPublish(&s_lola_retro_client, &frame);
+}
+#endif
+
 // Stretches the native/internal analog resolution aspect ratio from ~4:3 to ~16:9
 static float SourceAspectRatioToWidescreen(float source_aspect)
 {
@@ -106,6 +198,10 @@ Presenter::Presenter()
 
 Presenter::~Presenter()
 {
+#ifdef _WIN32
+  ClearLolaRetroFrame();
+#endif
+
   // Disable ControllerInterface's aspect ratio adjustments so mapping dialog behaves normally.
   g_controller_interface.SetAspectRatioAdjustment(1);
 }
@@ -932,6 +1028,18 @@ void Presenter::Present(PresentInfo* present_info)
   g_vertex_manager->Flush();
 
   UpdateDrawRectangle();
+
+#ifdef _WIN32
+  if (m_xfb_entry)
+  {
+    PublishLolaRetroFrame(m_xfb_entry->texture.get(), AdjustForCustomCrop(m_xfb_rect),
+                          m_last_xfb_width, m_last_xfb_height, CalculateDrawAspectRatio(false));
+  }
+  else
+  {
+    PublishLolaRetroFrame(nullptr, {}, 0, 0, 1.0f);
+  }
+#endif
 
   g_gfx->BeginUtilityDrawing();
   const bool backbuffer_bound = g_gfx->BindBackbuffer({{0.0f, 0.0f, 0.0f, 1.0f}});

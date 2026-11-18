@@ -397,6 +397,8 @@ public:
   // the result by 1.33333... (the ratio between 16:9 and 4:3)
   float GetAspectRatio() const;
 
+  bool IsInterlaced() const { return m_display_control_register.NIN == 0; }
+
   // Create a fake VI mode for a fifolog
   void FakeVIUpdate(u32 xfb_address, u32 fb_width, u32 fb_stride, u32 fb_height);
 
